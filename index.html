@@ -393,8 +393,12 @@
     <div class="modal-head"><h2>🧂 คลังวัตถุดิบ</h2><button class="btn-ghost btn-sm" onclick="closeIng()">✕ ปิด</button></div>
     <div class="modal-body">
       <p class="hint" style="margin-top:0">ตั้งราคานม/ไซรัป/น้ำตาล/ผง ฯลฯ ไว้ที่เดียว แล้วทุกเมนูเลือกใช้จากคลังนี้ได้ — แก้ราคาที่นี่ทีเดียว เปลี่ยนทุกเมนูที่อ้างถึง (ราคาแพ็ก ÷ ปริมาณแพ็ก = ต้นทุนต่อหน่วย เช่น ต่อมล./กรัม)</p>
-      <div id="ingList"></div>
       <button class="btn-primary btn-sm" onclick="tidyOpen()">✨ จัดคลังให้เรียบร้อย</button>
+      <div style="position:sticky;top:0;z-index:5;background:#fff;padding:6px 0 10px;display:flex;gap:8px;align-items:center">
+        <input id="catQ-ing" type="search" placeholder="🔍 ค้นหาชื่อในคลัง เช่น นม, แก้ว" aria-label="ค้นหาในคลัง" oninput="catFilter('ing')" style="flex:1;min-width:0;border:1px solid var(--line);border-radius:9px;padding:10px 12px;font-family:inherit;font-size:15px;background:#fff">
+        <span class="hint" id="catN-ing" style="white-space:nowrap"></span>
+      </div>
+      <div id="ingList"></div>
       <button class="btn-ghost btn-sm" onclick="addIngCat()">＋ เพิ่มวัตถุดิบในคลัง</button>
       <button class="btn-ghost btn-sm" onclick="sortIngCat()">🔤 เรียง ก-ฮ</button>
       <button class="btn-ghost btn-sm" onclick="dedupeIngCat()">🧹 รวมรายการซ้ำ</button>
@@ -440,6 +444,10 @@
     <div class="modal-head"><h2>🧰 คลังอุปกรณ์/อื่นๆ</h2><button class="btn-ghost btn-sm" onclick="closeOther()">✕ ปิด</button></div>
     <div class="modal-body">
       <p class="hint" style="margin-top:0">เก็บของกลุ่ม “อื่นๆ/อุปกรณ์” ที่ไม่ได้ลงในสูตรเครื่องดื่ม/ขนม (เช่น เครื่องตีฟอง ช้อน ถ้วยเซรามิค กระดาษทราย ถุงมือ) ไว้เป็นบันทึก/อ้างอิงราคา</p>
+      <div style="position:sticky;top:0;z-index:5;background:#fff;padding:6px 0 10px;display:flex;gap:8px;align-items:center">
+        <input id="catQ-other" type="search" placeholder="🔍 ค้นหาชื่อในคลัง เช่น นม, แก้ว" aria-label="ค้นหาในคลัง" oninput="catFilter('other')" style="flex:1;min-width:0;border:1px solid var(--line);border-radius:9px;padding:10px 12px;font-family:inherit;font-size:15px;background:#fff">
+        <span class="hint" id="catN-other" style="white-space:nowrap"></span>
+      </div>
       <div id="otherList"></div>
       <button class="btn-ghost btn-sm" onclick="addOtherCat()">＋ เพิ่มรายการ</button>
       <button class="btn-ghost btn-sm" onclick="sortOtherCat()">🔤 เรียง ก-ฮ</button>
@@ -455,8 +463,12 @@
     <div class="modal-head"><h2>📦 คลังบรรจุภัณฑ์</h2><button class="btn-ghost btn-sm" onclick="closePack()">✕ ปิด</button></div>
     <div class="modal-body">
       <p class="hint" style="margin-top:0">ตั้งราคาแก้ว/ฝา/หลอด/ถุง ไว้ที่เดียว แล้วทุกเมนูเลือกใช้จากคลังนี้ได้ — แก้ราคาที่นี่ทีเดียว เปลี่ยนทุกเมนูที่อ้างถึงทันที (ราคาแพ็ก ÷ จำนวน/แพ็ก = ต้นทุนต่อชิ้น)</p>
-      <div id="packList"></div>
       <button class="btn-primary btn-sm" onclick="tidyOpen()">✨ จัดคลังให้เรียบร้อย</button>
+      <div style="position:sticky;top:0;z-index:5;background:#fff;padding:6px 0 10px;display:flex;gap:8px;align-items:center">
+        <input id="catQ-pack" type="search" placeholder="🔍 ค้นหาชื่อในคลัง เช่น นม, แก้ว" aria-label="ค้นหาในคลัง" oninput="catFilter('pack')" style="flex:1;min-width:0;border:1px solid var(--line);border-radius:9px;padding:10px 12px;font-family:inherit;font-size:15px;background:#fff">
+        <span class="hint" id="catN-pack" style="white-space:nowrap"></span>
+      </div>
+      <div id="packList"></div>
       <button class="btn-ghost btn-sm" onclick="addCat()">＋ เพิ่มบรรจุภัณฑ์ในคลัง</button>
       <button class="btn-ghost btn-sm" onclick="sortPackCat()">🔤 เรียง ก-ฮ</button>
       <button class="btn-ghost btn-sm" onclick="dedupeCat('pack')">🧹 รวมรายการซ้ำ</button>
@@ -913,13 +925,20 @@ function renderBaseList(){
 }
 
 // ---------- ingredient catalog modal ----------
-function openIng(){renderIngList();document.getElementById('ingOverlay').classList.add('open');}
+function openIng(){document.getElementById('catQ-ing').value='';renderIngList();document.getElementById('ingOverlay').classList.add('open');}
 function closeIng(){document.getElementById('ingOverlay').classList.remove('open');render();}
-function addIngCat(){state.ingCatalog.push({id:uid(),name:'รายการใหม่',pkgPrice:0,pkgQty:1});save();renderIngList();}
+function addIngCat(){document.getElementById('catQ-ing').value='';state.ingCatalog.push({id:uid(),name:'รายการใหม่',pkgPrice:0,pkgQty:1});save();renderIngList();}
 function delIngCat(id){if(confirm('ลบจากคลัง? เมนูที่อ้างถึงจะกลายเป็นต้นทุน 0 (เลือกใหม่ได้)')){state.ingCatalog=state.ingCatalog.filter(c=>c.id!==id);save();renderIngList();}}
 function updIngCat(id,field,val){const c=getIngCat(id);c[field]=val;save();const e=document.getElementById('ingpp-'+id);if(e)e.textContent='฿'+fmt(ingCatPerUnit(c));}
 function moveIngCat(id,dir){const a=state.ingCatalog;const i=a.findIndex(x=>x.id===id);const j=i+dir;if(j<0||j>=a.length)return;[a[i],a[j]]=[a[j],a[i]];save();renderIngList();}
 function catArr(key){return key==='ing'?(state.ingCatalog||[]):key==='pack'?(state.packCatalog||[]):(state.otherCatalog||[]);}
+// search box of each catalog: hides rows that do not match, every word typed must be in the name
+function catFilter(key){
+  const q=document.getElementById('catQ-'+key),box=document.getElementById({ing:'ingList',pack:'packList',other:'otherList'}[key]);if(!q||!box)return;
+  const words=q.value.toLowerCase().split(/\s+/).filter(Boolean),a=catArr(key),rows=box.querySelectorAll(':scope > .cat-row');let n=0;
+  rows.forEach((r,i)=>{const t=((a[i]||{}).name||'').toLowerCase(),ok=words.every(w=>t.includes(w));r.style.display=ok?'':'none';if(ok)n++;});
+  document.getElementById('catN-'+key).textContent=words.length?(n?'เจอ '+n+' รายการ':'ไม่เจอ'):a.length+' รายการ';
+}
 function renderCatKey(key){if(key==='ing')renderIngList();else if(key==='pack')renderCatList();else renderOtherList();}
 function catImgCell(key,c){
   return `<div style="position:relative;width:42px;height:42px;flex-shrink:0">
@@ -950,6 +969,7 @@ function renderIngList(){
       <div class="fld"><label>ต้นทุน/${unitLabel(c.unit)}</label><div id="ingpp-${c.id}" style="font-weight:700;color:var(--brand);padding:5px 0;font-size:13px">฿${fmt(ingCatPerUnit(c))}</div></div>
       <button class="btn-danger btn-sm" onclick="delIngCat('${c.id}')">ลบ</button>
     </div>`).join('')||'<p class="hint">ยังไม่มีรายการในคลัง</p>';
+  catFilter('ing');
 }
 
 // ---------- tidy the ingredient and packaging catalogs ----------
@@ -1109,9 +1129,9 @@ function tidyUndo(){
 // ---------- other/equipment catalog modal ----------
 function getOtherCat(id){return (state.otherCatalog||[]).find(c=>c.id===id);}
 function otherPerUnit(c){const pq=num(c.pkgQty);return pq>0?num(c.pkgPrice)/pq:0;}
-function openOther(){renderOtherList();document.getElementById('otherOverlay').classList.add('open');}
+function openOther(){document.getElementById('catQ-other').value='';renderOtherList();document.getElementById('otherOverlay').classList.add('open');}
 function closeOther(){document.getElementById('otherOverlay').classList.remove('open');}
-function addOtherCat(){state.otherCatalog.push({id:uid(),name:'รายการใหม่',pkgPrice:0,pkgQty:1});save();renderOtherList();}
+function addOtherCat(){document.getElementById('catQ-other').value='';state.otherCatalog.push({id:uid(),name:'รายการใหม่',pkgPrice:0,pkgQty:1});save();renderOtherList();}
 function delOtherCat(id){if(confirm('ลบจากคลังอุปกรณ์?')){state.otherCatalog=state.otherCatalog.filter(c=>c.id!==id);save();renderOtherList();}}
 function updOtherCat(id,field,val){const c=getOtherCat(id);c[field]=val;save();const e=document.getElementById('otpp-'+id);if(e)e.textContent='฿'+fmt(otherPerUnit(c));}
 function moveOtherCat(id,dir){const a=state.otherCatalog;const i=a.findIndex(x=>x.id===id);const j=i+dir;if(j<0||j>=a.length)return;[a[i],a[j]]=[a[j],a[i]];save();renderOtherList();}
@@ -1127,12 +1147,13 @@ function renderOtherList(){
       <div class="fld"><label>ต้นทุน/หน่วย</label><div id="otpp-${c.id}" style="font-weight:700;color:var(--brand);padding:5px 0;font-size:13px">฿${fmt(otherPerUnit(c))}</div></div>
       <button class="btn-danger btn-sm" onclick="delOtherCat('${c.id}')">ลบ</button>
     </div>`).join('')||'<p class="hint">ยังไม่มีรายการ — ใช้เก็บอุปกรณ์/ของใช้ที่ไม่ได้ลงในสูตร (เครื่องตีฟอง, ช้อน, ถ้วยเซรามิค ฯลฯ)</p>';
+  catFilter('other');
 }
 
 // ---------- packaging catalog modal ----------
-function openPack(){renderCatList();document.getElementById('packOverlay').classList.add('open');}
+function openPack(){document.getElementById('catQ-pack').value='';renderCatList();document.getElementById('packOverlay').classList.add('open');}
 function closePack(){document.getElementById('packOverlay').classList.remove('open');render();}
-function addCat(){state.packCatalog.push({id:uid(),name:'รายการใหม่',pkgPrice:0,pkgQty:1});save();renderCatList();}
+function addCat(){document.getElementById('catQ-pack').value='';state.packCatalog.push({id:uid(),name:'รายการใหม่',pkgPrice:0,pkgQty:1});save();renderCatList();}
 function delCat(id){if(confirm('ลบจากคลัง? เมนูที่อ้างถึงจะกลายเป็นต้นทุน 0 (เลือกใหม่ได้)')){state.packCatalog=state.packCatalog.filter(c=>c.id!==id);save();renderCatList();}}
 function updCat(id,field,val){const c=getCat(id);c[field]=val;save();const e=document.getElementById('catpp-'+id);if(e)e.textContent='฿'+fmt(catPerPiece(c));}
 function moveCat(id,dir){const a=state.packCatalog;const i=a.findIndex(x=>x.id===id);const j=i+dir;if(j<0||j>=a.length)return;[a[i],a[j]]=[a[j],a[i]];save();renderCatList();}
@@ -1148,6 +1169,7 @@ function renderCatList(){
       <div class="fld"><label>ต้นทุน/ชิ้น</label><div id="catpp-${c.id}" style="font-weight:700;color:var(--brand);padding:5px 0;font-size:13px">฿${fmt(catPerPiece(c))}</div></div>
       <button class="btn-danger btn-sm" onclick="delCat('${c.id}')">ลบ</button>
     </div>`).join('')||'<p class="hint">ยังไม่มีรายการในคลัง</p>';
+  catFilter('pack');
 }
 
 // ---------- reserve / envelope ----------
