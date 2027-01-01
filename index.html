@@ -242,7 +242,12 @@
     <div class="modal-head"><h2>📒 บัญชีรายรับ-รายจ่าย</h2><button class="btn-ghost btn-sm" onclick="closeLedger()">✕ ปิด</button></div>
     <div class="modal-body">
       <div style="border:1px solid #d6ebe1;background:#f1f8f5;border-radius:10px;padding:10px;margin-bottom:12px">
-        <div style="font-weight:700;color:var(--plat);margin-bottom:6px">🔗 ดึงจาก Google Sheet (อ่านอย่างเดียว)</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <b style="color:var(--plat);flex:1;min-width:180px">📒 ดึงจากสมุดรายรับ-รายจ่าย (อัตโนมัติ)</b>
+          <button class="btn-plat btn-sm" onclick="lgBookSync(false)">🔄 ดึงล่าสุด</button>
+        </div>
+        <div class="hint" id="lgBookStatus" style="margin-top:6px">เปิดเว็บแล้วดึงรายการของร้าน Muan ให้เอง · ถ้าจะแก้รายการ ให้แก้ในสมุด</div>
+        <details style="margin-top:8px"><summary class="hint" style="cursor:pointer">วิธีเดิม: วางลิงก์ชีตหรือเลือกไฟล์ CSV</summary><div style="margin-top:7px">
         <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
           <input id="lgSheetUrl" placeholder="วางลิงก์ Google Sheet ที่นี่" style="flex:1;min-width:200px;border:1px solid var(--line);border-radius:7px;padding:7px 9px;font-family:inherit;font-size:13px">
           <button class="btn-plat btn-sm" onclick="importFromSheetUrl()">⤓ ดึงข้อมูล</button>
@@ -257,6 +262,7 @@
           </select>
         </div>
         <div class="hint" id="lgSheetStatus" style="margin-top:6px">รองรับคอลัมน์: วันที่ · ชื่อรายการ/หมวด · จำนวนเงิน · รายละเอียดอื่นๆ (หรือแบบ รายรับ/รายจ่าย แยกคอลัมน์) · ชีตต้องตั้งแชร์ “ทุกคนที่มีลิงก์ดูได้” และวางลิงก์ของแท็บที่ต้องการ (เช่นหน้า 2026)</div>
+        </div></details>
       </div>
       <div class="cat-row" style="grid-template-columns:auto auto auto 1.1fr 1.3fr 1fr auto;background:#fff">
         <div class="fld"><label>วันที่</label><input id="lgDate" type="date"></div>
@@ -1026,7 +1032,7 @@ function openLedger(){
   const sc=document.getElementById('lgSource');if(sc)sc.innerHTML=LG_SOURCES.map(s=>`<option value="${esc(s)}">${esc(s)}</option>`).join('');
   const ch=document.getElementById('lgChannel');if(ch)ch.innerHTML=LG_CHANNELS.map(c=>`<option value="${esc(c)}" ${c==='ซื้อของเข้าร้าน'?'selected':''}>${esc(c)}</option>`).join('');
   const fs=document.getElementById('lgFilterSource');if(fs)fs.innerHTML='<option value="">ทุกแหล่ง</option>'+LG_SOURCES.map(s=>`<option value="${esc(s)}">${esc(s)}</option>`).join('');
-  const fc=document.getElementById('lgFilterChannel');if(fc)fc.innerHTML='<option value="">ทุกช่องทาง</option>'+LG_CHANNELS.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('');
+  const fc=document.getElementById('lgFilterChannel');if(fc)fc.innerHTML='<option value="">ทุกช่องทาง</option>'+[...new Set([...LG_CHANNELS,...state.ledger.map(e=>e.channel).filter(Boolean)])].map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('');
   const fm=document.getElementById('lgFilterMonth');if(fm&&!fm.value)fm.value=todayStr().slice(0,7);
   const su=document.getElementById('lgSheetUrl');if(su)su.value=state.sheetUrl||'';
   const sca=document.getElementById('lgSheetCat');if(sca)sca.value=state.sheetCat!=null?state.sheetCat:'Muan';
@@ -1176,6 +1182,7 @@ function keywordGroup(text){
 function classifyItem(e){
   const key=(e.note||'').trim();
   if(state.itemGroups&&state.itemGroups[key])return state.itemGroups[key];
+  if(e.grp)return e.grp;
   return keywordGroup((e.note||'')+' '+(e.channel||''));
 }
 function setItemGroup(name,g){state.itemGroups=state.itemGroups||{};if(name)state.itemGroups[name.trim()]=g;save();renderLedger();}
@@ -1195,7 +1202,7 @@ function renderLedger(){
     </div>
     <div class="hint" style="margin-top:8px">คงเหลือแยกแหล่ง: 🏪 ร้าน ฿${fmt(srcNet('ร้าน'))} · 🏸 สนามแบต ฿${fmt(srcNet('สนามแบต'))}</div>
     <div class="hint">รายจ่ายแยกกลุ่ม: 🧂 วัตถุดิบ ฿${fmt(grp('วัตถุดิบ'))} · 📦 บรรจุภัณฑ์ ฿${fmt(grp('บรรจุภัณฑ์'))} · อื่นๆ ฿${fmt(grp('อื่นๆ'))}</div>
-    <div class="hint">รายรับแยกช่องทาง: หน้าร้าน ฿${fmt(byCh('หน้าร้าน'))} · Grab ฿${fmt(byCh('Grab'))} · LINE MAN ฿${fmt(byCh('LINE MAN'))}</div>`;
+    <div class="hint">รายรับแยกช่องทาง: หน้าร้าน ฿${fmt(byCh('หน้าร้าน'))} · Grab ฿${fmt(byCh('Grab'))} · LINE MAN ฿${fmt(byCh('LINE MAN'))} · สนามแบต ฿${fmt(byCh('สนามแบต'))}</div>`;
   const fkind=(document.getElementById('lgFilterKind')||{}).value||'';
   const tlist=fkind?list.filter(e=>e.kind===fkind):list;
   document.getElementById('lgTable').innerHTML = tlist.length? `
@@ -1301,6 +1308,83 @@ async function mbPull(){
   const items=mbItemsFrom(entries,sizes);
   if(!items.length){alert('ไม่พบรายการซื้อของร้าน Muan (ค่าวัตถุดิบ ค่าบรรจุภัณฑ์ ค่าอุปกรณ์) ในสมุด');return;}
   openMb({exportedAt:new Date().toISOString(),items,from});
+}
+// ---------- ledger: automatic copy of the shop's rows from สมุดรายรับ-รายจ่าย (money-book) ----------
+// Read only. Uses the money-book's own link (mbCfg), else the copy the money-book keeps in this browser.
+// Shop rows: shop "Muan", category "Muan", or old year-tab rows with a shop category and no shop chosen.
+const LG_BOOK_CATS={expense:['ค่าวัตถุดิบ','ค่าบรรจุภัณฑ์'],income:['ยอดขาย','ค่าขนมสนามแบต']};
+let lgBookBusy=false;
+function lgBookStatus(t){const e=document.getElementById('lgBookStatus');if(e)e.textContent=t;}
+async function lgBookLocal(){
+  let entries=mbLs('money-book-entries'),settings=mbLs('money-book-settings');
+  try{
+    if(!indexedDB.databases||(await indexedDB.databases()).some(d=>d.name==='money-book')){
+      const db=await new Promise((ok,bad)=>{const r=indexedDB.open('money-book');
+        r.onupgradeneeded=()=>{r.transaction.abort();};r.onsuccess=()=>ok(r.result);r.onerror=()=>bad(r.error);});
+      if(db.objectStoreNames.contains('kv')){
+        const get=k=>new Promise(ok=>{const q=db.transaction('kv').objectStore('kv').get('ls:'+k);q.onsuccess=()=>{try{ok(JSON.parse(q.result));}catch(_){ok(null);}};q.onerror=()=>ok(null);});
+        entries=(await get('money-book-entries'))||entries;settings=(await get('money-book-settings'))||settings;
+      }
+      db.close();
+    }
+  }catch(_){}
+  return entries&&entries.length?{entries,settings:settings||{}}:null;
+}
+function lgBookRows(entries,settings){
+  const k4=t=>[t.date,num(t.amount),t.name||'',t.note||''].join('|'),tags=(settings||{}).sheetPay||{},byKey={};
+  for(const id in tags)byKey[k4(tags[id])]=tags[id];
+  const today=todayStr(),out=[];
+  (entries||[]).forEach(e=>{
+    if(!e||(e.kind!=='expense'&&e.kind!=='income')||!/^\d{4}-\d\d-\d\d/.test(e.date||'')||e.date.slice(0,10)>today||!(num(e.amount)>0))return;
+    const sheet=e.src==='sheet',tag=sheet?(tags[e.id]||byKey[k4(e)]):null,biz=e.biz||(tag&&tag.biz)||'',name=String(e.name||'').trim();
+    if(!(biz==='Muan'||(!biz&&(name==='Muan'||(sheet&&LG_BOOK_CATS[e.kind].includes(name))))))return;
+    const note=String(e.note||'').trim(),low=(name+' '+note).toLowerCase().replace(/\s+/g,'');
+    const kind=e.kind==='income'?'in':'out';
+    const channel=kind==='in'?(low.includes('lineman')?'LINE MAN':low.includes('grab')?'Grab':low.includes('สนามแบต')?'สนามแบต':name==='Muan'||name==='ยอดขาย'?'หน้าร้าน':name):(name||'อื่นๆ');
+    const r={id:'mb_'+e.id,date:e.date.slice(0,10),kind,source:'ร้าน',channel,note:note||name,amount:num(e.amount),unit:num(e.unitPrice),fromSheet:true};
+    if(kind==='out'&&MB_GROUP[name])r.grp=MB_GROUP[name];
+    r._s=sheet;out.push(r);
+  });
+  // the same purchase typed both in the year tab and in the app, at most a day apart, counts once
+  const idx={},day=d=>Date.parse(d+'T00:00:00Z')/864e5;
+  out.filter(r=>r._s).forEach(r=>{const k=r.kind+r.amount+'|'+mbNorm(r.note);(idx[k]=idx[k]||[]).push(r);});
+  const res=out.filter(r=>{if(r._s)return true;const L=idx[r.kind+r.amount+'|'+mbNorm(r.note)]||[];const i=L.findIndex(x=>Math.abs(day(x.date)-day(r.date))<=1);if(i<0)return true;L.splice(i,1);return false;});
+  res.forEach(r=>{delete r._s;});
+  return res;
+}
+async function lgBookSync(quiet){
+  if(lgBookBusy)return;lgBookBusy=true;
+  try{
+    const c=mbCfg();let src=null,from='';
+    if(quiet&&c&&state.lgBookAt&&Date.now()-state.lgBookAt<36e5&&state.ledger.some(e=>String(e.id).startsWith('mb_'))){lgBookStatus('✓ ดึงจากสมุดล่าสุด '+new Date(state.lgBookAt).toLocaleString('th-TH',{dateStyle:'medium',timeStyle:'short'}));return;}
+    lgBookStatus('กำลังดึงจากสมุด…');
+    if(c){try{const r=await fetch(c.url,{method:'POST',body:JSON.stringify({ops:[],list:true,key:c.key})});const j=await r.json();if(j.ok&&j.entries&&j.entries.length){src=j;from='Google Sheet ของสมุด';}}catch(_){}}
+    if(!src){src=await lgBookLocal();from='สมุดที่เปิดในเบราว์เซอร์นี้';}
+    if(!src&&c){lgBookStatus('⚠ ต่อสมุดไม่ได้ในตอนนี้ ข้อมูลเดิมยังอยู่ครบ จะลองใหม่เมื่อเปิดเว็บครั้งหน้า');if(!quiet)alert('ต่อสมุดไม่ได้ในตอนนี้ ลองใหม่อีกครั้ง ข้อมูลเดิมยังอยู่ครบ');return;}
+    if(!src){
+      lgBookStatus('ยังไม่ได้เชื่อมสมุดในเบราว์เซอร์นี้ · กด “ดึงล่าสุด” เพื่อเชื่อม (ทำครั้งเดียว)');
+      if(!quiet)lgBookLink();
+      return;
+    }
+    const all=lgBookRows(src.entries,src.settings),old=state.ledger.filter(e=>e.fromSheet);
+    // rows typed here by hand that are also in the notebook count once
+    const k=e=>[e.date,e.kind,round2(e.amount),mbNorm(e.note)].join('|'),mine=new Set(state.ledger.filter(e=>!e.fromSheet).map(k)),rows=all.filter(e=>!mine.has(k(e)));
+    // never let a half-read notebook wipe what is already here
+    if(!rows.length||rows.length<old.length*0.6){
+      const msg='ในสมุดเจอ '+rows.length+' รายการ น้อยกว่าที่มีอยู่ ('+old.length+')';
+      if(quiet||!rows.length||!confirm(msg+'\nจะแทนที่ด้วยข้อมูลจากสมุดไหม')){lgBookStatus('⚠ '+msg+' จึงยังไม่แทนที่ ข้อมูลเดิมยังอยู่ครบ');return;}
+    }
+    state.ledger=state.ledger.filter(e=>!e.fromSheet).concat(rows);state.lgBookAt=Date.now();save();
+    if(document.getElementById('ledgerOverlay').classList.contains('open'))openLedger();
+    lgBookStatus('✓ ดึงจาก '+from+' '+rows.length+' รายการ · '+new Date().toLocaleString('th-TH',{dateStyle:'medium',timeStyle:'short'})+' · ถ้าจะแก้รายการ ให้แก้ในสมุด');
+  }finally{lgBookBusy=false;}
+}
+function lgBookLink(){
+  const url=prompt('วางลิงก์ Web app ของสมุดรายรับ-รายจ่าย (ดูได้ที่สมุด > ตั้งค่า > ซิงก์มือถือกับคอมผ่าน Google Sheet)','');if(!url)return;
+  const key=prompt('รหัสลับ (ช่องเดียวกันในหน้าตั้งค่าของสมุด)','');if(!key)return;
+  if(!/^https:\/\/script\.google(usercontent)?\.com\//.test(url.trim())){alert('ลิงก์ต้องขึ้นต้นด้วย https://script.google.com/');return;}
+  try{localStorage.setItem('drinkCostCalc_mbSync',JSON.stringify({url:url.trim(),key:key.trim()}));}catch(_){}
+  setTimeout(()=>lgBookSync(false),0);
 }
 // Item photos from the money-book ("img:<item>" = {d: small jpeg}). They are only read, never copied into this
 // app's own storage: the money-book on this site keeps them in IndexedDB "money-book", the sheet sends them on a pull.
@@ -2512,6 +2596,7 @@ document.getElementById('reserveOverlay').addEventListener('click',e=>{if(e.targ
 load();
 render();
 insSync(true);
+lgBookSync(true);
 mbLoadPics().then(()=>{if(Object.keys(mbPics).length)render();});
 </script>
 </body>
