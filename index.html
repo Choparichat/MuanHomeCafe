@@ -177,6 +177,7 @@
     <button class="btn-ghost" onclick="mbPull()">🔄 ดึงวัตถุดิบจากสมุดรายรับ-รายจ่าย</button>
     <input id="mbFile" type="file" accept=".json,application/json" style="display:none" onchange="mbImportFile(this)">
     <button class="btn-ghost" onclick="openOrders()">🧾 บันทึกออเดอร์ LM/Grab</button>
+    <button class="btn-plat" onclick="openInsights()">📈 สรุปยอดขาย &amp; โปร</button>
     <button class="btn-ghost" onclick="openCatering()">🍱 จ๊อบเบรค/จัดเลี้ยง</button>
     <button class="btn-ghost" onclick="openCourt()">🏪 ขายหน้าร้าน/สนามแบต</button>
     <button class="btn-ghost" onclick="openSweetTable()">📊 ตารางเทียบความหวาน</button>
@@ -299,6 +300,22 @@
       <div id="odChart"></div>
       <div id="odBest" style="margin-top:10px"></div>
       <div id="odTable" style="margin-top:12px"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Sales insights modal -->
+<div class="overlay" id="insOverlay">
+  <div class="modal" style="max-width:1000px">
+    <div class="modal-head"><h2>📈 สรุปยอดขาย & โปรโมชั่น</h2><button class="btn-ghost btn-sm" onclick="closeInsights()">✕ ปิด</button></div>
+    <div class="modal-body">
+      <p class="hint" style="margin-top:0">เก็บยอดรวมจากรายงานของ LINE MAN / Grab ไว้ดูว่าเมนูไหนขายดี และโปรไหนควรไปต่อ · ข้อมูลอยู่ในเบราว์เซอร์นี้เท่านั้น และรวมอยู่ในไฟล์ 💾 สำรองข้อมูล</p>
+      <div class="controls">
+        <span class="lbl">แพลตฟอร์ม</span><select id="insPlat" onchange="renderInsights()"></select>
+        <button class="btn-plat btn-sm" onclick="document.getElementById('insFile').click()">📥 นำเข้าไฟล์สรุปยอดขาย</button>
+        <input id="insFile" type="file" accept=".json,application/json" style="display:none" onchange="insImportFile(this)">
+      </div>
+      <div id="insBody"></div>
     </div>
   </div>
 </div>
@@ -1810,6 +1827,71 @@ function importBackupFile(input){
   r.readAsText(f);
 }
 
+// ---------- sales insights (ยอดรวมจากรายงานแพลตฟอร์ม) ----------
+const INS_VERDICT={go:['✅ ไปต่อ','var(--accent)'],fix:['🔧 ปรับก่อน','var(--warn)'],stop:['⛔ หยุด','var(--danger)'],'':['– ยังไม่ตัดสิน','var(--muted)']};
+const INS_FIELDS={
+  months:{key:['platform','month'],text:['platform','month'],nums:['orders','sales']},
+  items:{key:['platform','name'],text:['platform','name','menuId','period'],nums:['cups','sales']},
+  promos:{key:['platform','name','period'],text:['platform','name','period','verdict','note'],nums:['uses','sales','cost']}
+};
+function insData(){const d=state.insights=state.insights||{};Object.keys(INS_FIELDS).forEach(k=>{if(!Array.isArray(d[k]))d[k]=[];});return d;}
+function insClean(kind,r){const f=INS_FIELDS[kind],o={id:uid()};f.text.forEach(k=>o[k]=String(r[k]==null?'':r[k]).trim().slice(0,400));f.nums.forEach(k=>o[k]=num(r[k]));if(kind==='promos'&&!INS_VERDICT[o.verdict])o.verdict='';return o;}
+// แถวที่ชื่อ+แพลตฟอร์ม(+ช่วง) ตรงกันจะถูกอัปเดต ไม่เพิ่มซ้ำ
+function insUpsert(kind,r){const arr=insData()[kind],o=insClean(kind,r),same=x=>INS_FIELDS[kind].key.every(k=>String(x[k]||'')===o[k]);const i=arr.findIndex(same);if(i>=0){o.id=arr[i].id;arr[i]=o;}else arr.push(o);}
+function insImportFile(input){
+  const f=input.files[0];if(!f)return;const r=new FileReader();
+  r.onload=e=>{try{
+    const d=JSON.parse(e.target.result);if(!d||d.type!=='drinkcost-insights')throw 0;
+    const n={};Object.keys(INS_FIELDS).forEach(k=>{const rows=Array.isArray(d[k])?d[k]:[];n[k]=rows.length;rows.forEach(x=>insUpsert(k,x||{}));});
+    insData().asOf=String(d.asOf||todayStr()).slice(0,20);save();renderInsights();
+    alert('นำเข้าแล้ว: ยอดรายเดือน '+n.months+' · เมนู '+n.items+' · โปร '+n.promos+' รายการ\nเมนู สูตร และต้นทุนเดิมไม่ถูกแตะ');
+  }catch(err){alert('ไฟล์นี้ไม่ใช่ไฟล์สรุปยอดขาย');}input.value='';};
+  r.readAsText(f);
+}
+function openInsights(){insData();renderInsights();document.getElementById('insOverlay').classList.add('open');}
+function closeInsights(){document.getElementById('insOverlay').classList.remove('open');}
+function insDel(kind,id){if(!confirm('ลบรายการนี้?'))return;const d=insData();d[kind]=d[kind].filter(x=>x.id!==id);save();renderInsights();}
+function insSetPromo(id,k,v){const x=insData().promos.find(p=>p.id===id);if(!x)return;x[k]=v;save();if(k==='verdict')renderInsights();}
+function insAdd(kind){
+  const r={};document.querySelectorAll('#insBody [data-ins="'+kind+'"]').forEach(el=>r[el.dataset.k]=el.value);
+  if(kind==='months'?!r.month:!String(r.name||'').trim()){alert(kind==='months'?'เลือกเดือนก่อน':'ใส่ชื่อก่อน');return;}
+  if(kind==='items'){const m=state.menus.find(x=>x.id===r.menuId);if(m&&!r.name)r.name=m.name;}
+  insUpsert(kind,r);save();renderInsights();
+}
+// กำไรต่อแก้ว = ราคาบนแอป − GP − ต้นทุนรวม (ยังไม่หักโปร/โฆษณา)
+function insCupProfit(menuId,plat){const m=state.menus.find(x=>x.id===menuId),p=platByName(plat);if(!m||!p)return null;const pr=appPrice(m,p.id);return pr>0?pr*(1-num(p.gp)/100)-fullCost(m):null;}
+function renderInsights(){
+  const d=insData(),names=[...new Set([...(state.platforms||[]).map(p=>p.name),...d.months.map(x=>x.platform),...d.items.map(x=>x.platform),...d.promos.map(x=>x.platform)])].filter(Boolean);
+  const sel=document.getElementById('insPlat'),cur=sel.value;
+  sel.innerHTML='<option value="">ทุกแพลตฟอร์ม</option>'+names.map(n=>`<option value="${esc(n)}" ${n===cur?'selected':''}>${esc(n)}</option>`).join('');
+  const pf=sel.value,by=a=>a.filter(x=>!pf||x.platform===pf);
+  const int=n=>num(n).toLocaleString('th-TH',{maximumFractionDigits:0});
+  const sum=(a,k)=>a.reduce((s,x)=>s+num(x[k]),0);
+  const mo=by(d.months),it=by(d.items),pr=by(d.promos);
+  const box='border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:14px;background:#fff';
+  const inp='border:1px solid var(--line);border-radius:7px;padding:6px 8px;font-family:inherit;font-size:13px';
+  const platSel=k=>`<select data-ins="${k}" data-k="platform" style="${inp}">${names.map(n=>`<option ${n===pf?'selected':''}>${esc(n)}</option>`).join('')}</select>`;
+  const fld=(k,f,ph,w,t)=>`<input data-ins="${k}" data-k="${f}" placeholder="${ph}" type="${t||'number'}" ${t?'':'min="0" step="any"'} style="${inp};width:${w}px">`;
+  const addRow=(k,inner)=>`<details style="margin-top:8px"><summary class="hint" style="cursor:pointer">＋ เพิ่ม / อัปเดตเอง</summary><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">${platSel(k)}${inner}<button class="btn-primary btn-sm" onclick="insAdd('${k}')">บันทึก</button></div></details>`;
+  const del=(k,id)=>`<button class="del" title="ลบ" onclick="insDel('${k}','${id}')">✕</button>`;
+  const empty='<p class="hint">ยังไม่มีข้อมูล — กด 📥 นำเข้าไฟล์สรุปยอดขาย หรือเพิ่มเอง</p>';
+  const od=sum(mo,'orders'),sa=sum(mo,'sales');
+  let h=`<div class="summary">${[['ออเดอร์ทั้งหมด',int(od)],['ยอดขาย','฿'+int(sa)],['เฉลี่ยต่อบิล','฿'+int(od?sa/od:0)],['แก้วที่นับได้',int(sum(it,'cups'))]].map(x=>`<div class="stat"><div class="label">${x[0]}</div><div class="value brown">${x[1]}</div></div>`).join('')}</div>`;
+  // รายเดือน
+  const mg={};mo.forEach(x=>{const g=mg[x.month]=mg[x.month]||{orders:0,sales:0,rows:[]};g.orders+=num(x.orders);g.sales+=num(x.sales);g.rows.push(x);});
+  const mk=Object.keys(mg).sort(),mx=Math.max(1,...mk.map(k=>mg[k].sales));
+  h+=`<div style="${box}"><b>📅 ยอดรายเดือน</b>${mk.length?`<div style="overflow-x:auto"><table class="pk-table"><thead><tr><th>เดือน</th><th style="width:45%"></th><th class="num">ยอดขาย</th><th class="num">ออเดอร์</th><th class="num">เฉลี่ย/บิล</th><th></th></tr></thead><tbody>${mk.map(k=>{const g=mg[k];return `<tr><td style="white-space:nowrap">${esc(k)}</td><td><div style="height:14px;border-radius:0 4px 4px 0;background:var(--brand2);width:${(g.sales/mx*100).toFixed(1)}%"></div></td><td class="num">฿${int(g.sales)}</td><td class="num">${int(g.orders)}</td><td class="num">฿${int(g.orders?g.sales/g.orders:0)}</td><td>${g.rows.length===1?del('months',g.rows[0].id):''}</td></tr>`;}).join('')}</tbody></table></div>`:empty}${addRow('months',fld('months','month','เดือน',140,'month')+fld('months','orders','ออเดอร์',90)+fld('months','sales','ยอดขาย ฿',110))}</div>`;
+  // เมนูขายดี
+  const ig={};it.forEach(x=>{const g=ig[x.name]=ig[x.name]||{name:x.name,cups:0,sales:0,rows:[],profit:null};g.cups+=num(x.cups);g.sales+=num(x.sales);g.rows.push(x);if(g.profit==null)g.profit=insCupProfit(x.menuId,x.platform);});
+  const il=Object.values(ig).sort((a,b)=>b.cups-a.cups||b.sales-a.sales),ic=Math.max(1,sum(it,'cups')),is=Math.max(1,sum(it,'sales'));
+  h+=`<div style="${box}"><b>🏆 เมนูขายดี</b> <span class="hint">กำไร/แก้ว = ราคาบนแอป − GP − ต้นทุนรวมจากสูตรในเว็บ (ยังไม่หักโปรและโฆษณา)</span>${il.length?`<div style="overflow-x:auto"><table class="pk-table"><thead><tr><th>#</th><th>เมนู</th><th class="num">แก้ว</th><th class="num">% แก้ว</th><th class="num">ยอดขาย</th><th class="num">% ยอด</th><th class="num">กำไร/แก้ว</th><th></th></tr></thead><tbody>${il.map((g,i)=>`<tr><td>${i+1}</td><td>${esc(g.name)}</td><td class="num"><b>${int(g.cups)}</b></td><td class="num">${int(g.cups/ic*100)}%</td><td class="num">฿${int(g.sales)}</td><td class="num">${int(g.sales/is*100)}%</td><td class="num ${g.profit==null?'':g.profit>=0?'profit-pos':'profit-neg'}">${g.profit==null?'–':'฿'+int(g.profit)}</td><td>${g.rows.length===1?del('items',g.rows[0].id):''}</td></tr>`).join('')}</tbody></table></div>${[...new Set(it.map(x=>x.platform+(x.period?' '+x.period:'')))].map(t=>`<div class="hint">ช่วงข้อมูล: ${esc(t)}</div>`).join('')}`:empty}${addRow('items',fld('items','name','ชื่อเมนู',170,'text')+`<select data-ins="items" data-k="menuId" style="${inp};max-width:220px"><option value="">จับคู่สูตร (ไม่บังคับ)</option>${state.menus.slice().sort(byName).map(m=>`<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}</select>`+fld('items','cups','แก้ว',80)+fld('items','sales','ยอดขาย ฿',110)+fld('items','period','ช่วงข้อมูล',150,'text'))}</div>`;
+  // โปรโมชั่น
+  const ord={go:0,fix:1,stop:2,'':3},pl=pr.slice().sort((a,b)=>ord[a.verdict]-ord[b.verdict]||num(b.uses)-num(a.uses));
+  h+=`<div style="${box}"><b>🎯 โปรโมชั่นไหนควรไปต่อ</b> <span class="hint">เปลี่ยนการตัดสินและโน้ตได้ ระบบบันทึกให้เอง</span>${pl.length?pl.map(x=>{const v=INS_VERDICT[x.verdict]||INS_VERDICT[''];return `<div style="border-left:4px solid ${v[1]};background:var(--soft);border-radius:0 8px 8px 0;padding:8px 10px;margin-top:8px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b style="flex:1;min-width:180px">${esc(x.name)} <span class="hint">${esc(x.platform)}${x.period?' · '+esc(x.period):''}</span></b><select onchange="insSetPromo('${x.id}','verdict',this.value)" style="${inp};font-weight:700">${Object.keys(INS_VERDICT).map(k=>`<option value="${k}" ${k===(x.verdict||'')?'selected':''}>${INS_VERDICT[k][0]}</option>`).join('')}</select><button class="btn-ghost btn-sm" title="ลบ" onclick="insDel('promos','${x.id}')">✕</button></div><div style="font-size:13px;margin:4px 0">ใช้ ${int(x.uses)} ครั้ง · ยอดขาย ${num(x.sales)?'฿'+int(x.sales):'ไม่มีข้อมูล'} · ร้านจ่าย ฿${int(x.cost)} · <b>฿${int(num(x.uses)?num(x.cost)/num(x.uses):0)}/ครั้ง</b>${num(x.sales)?' · '+(num(x.cost)/num(x.sales)*100).toFixed(1)+'% ของยอด':''}</div><textarea rows="2" placeholder="โน้ต" onchange="insSetPromo('${x.id}','note',this.value)" style="${inp};width:100%;resize:vertical">${esc(x.note)}</textarea></div>`;}).join(''):empty}${addRow('promos',fld('promos','name','ชื่อโปร',190,'text')+fld('promos','period','ช่วง',120,'text')+fld('promos','uses','จำนวนใช้',90)+fld('promos','sales','ยอดขาย ฿',110)+fld('promos','cost','ร้านจ่าย ฿',100))}</div>`;
+  if(d.asOf)h+=`<div class="hint">ข้อมูล ณ ${esc(d.asOf)}</div>`;
+  document.getElementById('insBody').innerHTML=h;
+}
+
 // ---------- orders log (LINE MAN / Grab) ----------
 let orderDraft=null;
 function orderDraftItem(){return {menuId:'',name:'',qty:1,sweet:100,blend:false,price:0,disc10:false};}
@@ -2377,6 +2459,7 @@ document.getElementById('mbOverlay').addEventListener('click',e=>{if(e.target.id
 document.getElementById('menuOverlay').addEventListener('click',e=>{if(e.target.id==='menuOverlay')closeMenu();});
 document.getElementById('ledgerOverlay').addEventListener('click',e=>{if(e.target.id==='ledgerOverlay')closeLedger();});
 document.getElementById('ordersOverlay').addEventListener('click',e=>{if(e.target.id==='ordersOverlay')closeOrders();});
+document.getElementById('insOverlay').addEventListener('click',e=>{if(e.target.id==='insOverlay')closeInsights();});
 document.getElementById('cateringOverlay').addEventListener('click',e=>{if(e.target.id==='cateringOverlay')closeCatering();});
 document.getElementById('courtOverlay').addEventListener('click',e=>{if(e.target.id==='courtOverlay')closeCourt();});
 document.getElementById('sweetOverlay').addEventListener('click',e=>{if(e.target.id==='sweetOverlay')closeSweetTable();});
