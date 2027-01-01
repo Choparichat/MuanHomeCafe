@@ -314,7 +314,10 @@
         <span class="lbl">แพลตฟอร์ม</span><select id="insPlat" onchange="renderInsights()"></select>
         <button class="btn-plat btn-sm" onclick="document.getElementById('insFile').click()">📥 นำเข้าไฟล์สรุปยอดขาย</button>
         <input id="insFile" type="file" accept=".json,application/json" style="display:none" onchange="insImportFile(this)">
+        <button class="btn-ghost btn-sm" onclick="insLinkSheet()">🔗 เชื่อม Google Sheet</button>
+        <button class="btn-ghost btn-sm" id="insSyncBtn" onclick="insSync(false)" style="display:none">🔄 ดึงล่าสุด</button>
       </div>
+      <div class="hint" id="insStatus" style="margin:6px 0"></div>
       <div id="insBody"></div>
     </div>
   </div>
@@ -1848,7 +1851,47 @@ function insImportFile(input){
   }catch(err){alert('ไฟล์นี้ไม่ใช่ไฟล์สรุปยอดขาย');}input.value='';};
   r.readAsText(f);
 }
-function openInsights(){insData();renderInsights();document.getElementById('insOverlay').classList.add('open');}
+// ---- ซิงก์จาก Google Sheet: 3 แท็บ อ่านอย่างเดียว · ชีตเป็นข้อมูลหลัก ----
+const INS_TABS={
+  months:{tab:'ยอดรายเดือน',cols:{platform:'แพลตฟอร์ม',month:'เดือน',orders:'ออเดอร์',sales:'ยอดขาย'}},
+  items:{tab:'เมนู',cols:{platform:'แพลตฟอร์ม',name:'เมนู',cups:'แก้ว',sales:'ยอดขาย',period:'ช่วงข้อมูล'}},
+  promos:{tab:'โปรโมชั่น',cols:{platform:'แพลตฟอร์ม',name:'โปร',period:'ช่วง',uses:'จำนวนใช้',sales:'ยอดขาย',cost:'ร้านจ่าย',verdict:'ตัดสิน',note:'โน้ต'}}
+};
+function insSheetId(u){const m=String(u||'').match(/^https:\/\/docs\.google\.com\/spreadsheets\/d\/([a-zA-Z0-9_-]{20,})/);return m?m[1]:'';}
+function insMonth(v){const s=String(v||'').trim();let m=s.match(/^(\d{4})-(\d{1,2})/);if(!m){const d=normDate(s);m=d.match(/^(\d{4})-(\d{1,2})/);}if(!m){const t=s.match(/^(\S+)\s+(\d{4})$/);if(t&&TH_MONTHS[t[1]])m=[0,t[2],TH_MONTHS[t[1]]];}if(!m)return '';let y=+m[1],mo=+m[2];if(y>2400)y-=543;return mo>=1&&mo<=12?y+'-'+String(mo).padStart(2,'0'):'';}
+function insVerdict(v){const s=String(v||'');return /หยุด/.test(s)?'stop':/ปรับ/.test(s)?'fix':/ไปต่อ/.test(s)?'go':'';}
+// จับคู่ชื่อเมนูบนแอปกับสูตรในเว็บ (ใช้ 16oz / โนโกะ / นมวัว เป็นค่าหลัก)
+function insMatchMenu(name){const k=n=>String(n||'').toLowerCase().replace(/\((16|14)oz\)/g,'').replace(/\(โนโกะ\)/g,'').replace(/\+\s*นมวัว/g,'').replace(/oo/g,'o').replace(/[\s-]+/g,'');const w=k(name);const hit=state.menus.filter(m=>k(m.name)===w);const m=hit.find(x=>/16oz/.test(x.name))||hit[0];return m?m.id:'';}
+function insParseTab(kind,text){
+  const t=INS_TABS[kind],rows=parseCSV(text),head=(rows[0]||[]).map(x=>String(x).trim()),ix={};
+  Object.keys(t.cols).forEach(k=>{ix[k]=head.indexOf(t.cols[k]);if(ix[k]<0)throw new Error('แท็บ “'+t.tab+'” ไม่มีคอลัมน์ “'+t.cols[k]+'”');});
+  return rows.slice(1).map(r=>{const o={};Object.keys(ix).forEach(k=>o[k]=String(r[ix[k]]==null?'':r[ix[k]]).trim());
+    INS_FIELDS[kind].nums.forEach(k=>o[k]=money(o[k]));
+    if(kind==='months')o.month=insMonth(o.month);if(kind==='items')o.menuId=insMatchMenu(o.name);if(kind==='promos')o.verdict=insVerdict(o.verdict);
+    return o;}).filter(o=>o.platform&&(kind==='months'?o.month:o.name)).map(o=>insClean(kind,o));
+}
+function insStatus(t){const e=document.getElementById('insStatus');if(e)e.textContent=t;const b=document.getElementById('insSyncBtn');if(b)b.style.display=state.insSheetUrl?'':'none';}
+function insLinkSheet(){
+  const u=prompt('วางลิงก์ Google Sheet สรุปยอดขาย (ชีตต้องแชร์แบบ “ทุกคนที่มีลิงก์” ดูได้)\nเว้นว่าง = เลิกเชื่อม',state.insSheetUrl||'');
+  if(u===null)return;
+  if(!u.trim()){state.insSheetUrl='';save();insStatus('เลิกเชื่อมแล้ว ข้อมูลที่ดึงมายังอยู่');renderInsights();return;}
+  if(!insSheetId(u.trim())){alert('ลิงก์ต้องขึ้นต้นด้วย https://docs.google.com/spreadsheets/d/');return;}
+  state.insSheetUrl=u.trim();save();insSync(false);
+}
+let insSyncing=false;
+async function insSync(quiet){
+  const id=insSheetId(state.insSheetUrl);if(!id||insSyncing)return;insSyncing=true;insStatus('กำลังดึงจาก Google Sheet…');
+  try{
+    const kinds=Object.keys(INS_TABS),out={};
+    await Promise.all(kinds.map(async k=>{const r=await fetch(`https://docs.google.com/spreadsheets/d/${id}/gviz/tq?tqx=out:csv&headers=1&sheet=${encodeURIComponent(INS_TABS[k].tab)}`,{cache:'no-store'});const t=await r.text();if(!r.ok||/^\s*</.test(t))throw new Error('เปิดชีตไม่ได้ เช็กว่าแชร์แบบ “ทุกคนที่มีลิงก์” แล้ว');out[k]=insParseTab(k,t);}));
+    if(!out.months.length&&!out.items.length&&!out.promos.length)throw new Error('ชีตยังไม่มีข้อมูล');
+    const d=insData();kinds.forEach(k=>d[k]=out[k]);d.asOf='';d.syncedAt=new Date().toLocaleString('th-TH',{dateStyle:'medium',timeStyle:'short'});
+    save();insStatus('✓ ดึงจาก Google Sheet ล่าสุด '+d.syncedAt+' · ถ้าจะแก้ตัวเลข ให้แก้ในชีต');
+    if(!quiet||document.getElementById('insOverlay').classList.contains('open'))renderInsights();
+  }catch(e){insStatus('⚠ ดึงไม่สำเร็จ: '+(e&&e.message&&!/fetch/i.test(e.message)?e.message:'เปิดชีตไม่ได้ เช็กอินเทอร์เน็ตและการแชร์ชีต')+' — ยังแสดงข้อมูลเดิม');}
+  insSyncing=false;
+}
+function openInsights(){const d=insData();if(state.insSheetUrl&&!insSyncing&&!document.getElementById('insStatus').textContent)insStatus(d.syncedAt?'ดึงจาก Google Sheet ล่าสุด '+d.syncedAt:'');else if(!state.insSheetUrl)insStatus('');renderInsights();document.getElementById('insOverlay').classList.add('open');}
 function closeInsights(){document.getElementById('insOverlay').classList.remove('open');}
 function insDel(kind,id){if(!confirm('ลบรายการนี้?'))return;const d=insData();d[kind]=d[kind].filter(x=>x.id!==id);save();renderInsights();}
 function insSetPromo(id,k,v){const x=insData().promos.find(p=>p.id===id);if(!x)return;x[k]=v;save();if(k==='verdict')renderInsights();}
@@ -1872,8 +1915,9 @@ function renderInsights(){
   const inp='border:1px solid var(--line);border-radius:7px;padding:6px 8px;font-family:inherit;font-size:13px';
   const platSel=k=>`<select data-ins="${k}" data-k="platform" style="${inp}">${names.map(n=>`<option ${n===pf?'selected':''}>${esc(n)}</option>`).join('')}</select>`;
   const fld=(k,f,ph,w,t)=>`<input data-ins="${k}" data-k="${f}" placeholder="${ph}" type="${t||'number'}" ${t?'':'min="0" step="any"'} style="${inp};width:${w}px">`;
-  const addRow=(k,inner)=>`<details style="margin-top:8px"><summary class="hint" style="cursor:pointer">＋ เพิ่ม / อัปเดตเอง</summary><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">${platSel(k)}${inner}<button class="btn-primary btn-sm" onclick="insAdd('${k}')">บันทึก</button></div></details>`;
-  const del=(k,id)=>`<button class="del" title="ลบ" onclick="insDel('${k}','${id}')">✕</button>`;
+  const linked=!!state.insSheetUrl;
+  const addRow=(k,inner)=>linked?'':`<details style="margin-top:8px"><summary class="hint" style="cursor:pointer">＋ เพิ่ม / อัปเดตเอง</summary><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">${platSel(k)}${inner}<button class="btn-primary btn-sm" onclick="insAdd('${k}')">บันทึก</button></div></details>`;
+  const del=(k,id)=>linked?'':`<button class="del" title="ลบ" onclick="insDel('${k}','${id}')">✕</button>`;
   const empty='<p class="hint">ยังไม่มีข้อมูล — กด 📥 นำเข้าไฟล์สรุปยอดขาย หรือเพิ่มเอง</p>';
   const od=sum(mo,'orders'),sa=sum(mo,'sales');
   let h=`<div class="summary">${[['ออเดอร์ทั้งหมด',int(od)],['ยอดขาย','฿'+int(sa)],['เฉลี่ยต่อบิล','฿'+int(od?sa/od:0)],['แก้วที่นับได้',int(sum(it,'cups'))]].map(x=>`<div class="stat"><div class="label">${x[0]}</div><div class="value brown">${x[1]}</div></div>`).join('')}</div>`;
@@ -1887,7 +1931,7 @@ function renderInsights(){
   h+=`<div style="${box}"><b>🏆 เมนูขายดี</b> <span class="hint">กำไร/แก้ว = ราคาบนแอป − GP − ต้นทุนรวมจากสูตรในเว็บ (ยังไม่หักโปรและโฆษณา)</span>${il.length?`<div style="overflow-x:auto"><table class="pk-table"><thead><tr><th>#</th><th>เมนู</th><th class="num">แก้ว</th><th class="num">% แก้ว</th><th class="num">ยอดขาย</th><th class="num">% ยอด</th><th class="num">กำไร/แก้ว</th><th></th></tr></thead><tbody>${il.map((g,i)=>`<tr><td>${i+1}</td><td>${esc(g.name)}</td><td class="num"><b>${int(g.cups)}</b></td><td class="num">${int(g.cups/ic*100)}%</td><td class="num">฿${int(g.sales)}</td><td class="num">${int(g.sales/is*100)}%</td><td class="num ${g.profit==null?'':g.profit>=0?'profit-pos':'profit-neg'}">${g.profit==null?'–':'฿'+int(g.profit)}</td><td>${g.rows.length===1?del('items',g.rows[0].id):''}</td></tr>`).join('')}</tbody></table></div>${[...new Set(it.map(x=>x.platform+(x.period?' '+x.period:'')))].map(t=>`<div class="hint">ช่วงข้อมูล: ${esc(t)}</div>`).join('')}`:empty}${addRow('items',fld('items','name','ชื่อเมนู',170,'text')+`<select data-ins="items" data-k="menuId" style="${inp};max-width:220px"><option value="">จับคู่สูตร (ไม่บังคับ)</option>${state.menus.slice().sort(byName).map(m=>`<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}</select>`+fld('items','cups','แก้ว',80)+fld('items','sales','ยอดขาย ฿',110)+fld('items','period','ช่วงข้อมูล',150,'text'))}</div>`;
   // โปรโมชั่น
   const ord={go:0,fix:1,stop:2,'':3},pl=pr.slice().sort((a,b)=>ord[a.verdict]-ord[b.verdict]||num(b.uses)-num(a.uses));
-  h+=`<div style="${box}"><b>🎯 โปรโมชั่นไหนควรไปต่อ</b> <span class="hint">เปลี่ยนการตัดสินและโน้ตได้ ระบบบันทึกให้เอง</span>${pl.length?pl.map(x=>{const v=INS_VERDICT[x.verdict]||INS_VERDICT[''];return `<div style="border-left:4px solid ${v[1]};background:var(--soft);border-radius:0 8px 8px 0;padding:8px 10px;margin-top:8px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b style="flex:1;min-width:180px">${esc(x.name)} <span class="hint">${esc(x.platform)}${x.period?' · '+esc(x.period):''}</span></b><select onchange="insSetPromo('${x.id}','verdict',this.value)" style="${inp};font-weight:700">${Object.keys(INS_VERDICT).map(k=>`<option value="${k}" ${k===(x.verdict||'')?'selected':''}>${INS_VERDICT[k][0]}</option>`).join('')}</select><button class="btn-ghost btn-sm" title="ลบ" onclick="insDel('promos','${x.id}')">✕</button></div><div style="font-size:13px;margin:4px 0">ใช้ ${int(x.uses)} ครั้ง · ยอดขาย ${num(x.sales)?'฿'+int(x.sales):'ไม่มีข้อมูล'} · ร้านจ่าย ฿${int(x.cost)} · <b>฿${int(num(x.uses)?num(x.cost)/num(x.uses):0)}/ครั้ง</b>${num(x.sales)?' · '+(num(x.cost)/num(x.sales)*100).toFixed(1)+'% ของยอด':''}</div><textarea rows="2" placeholder="โน้ต" onchange="insSetPromo('${x.id}','note',this.value)" style="${inp};width:100%;resize:vertical">${esc(x.note)}</textarea></div>`;}).join(''):empty}${addRow('promos',fld('promos','name','ชื่อโปร',190,'text')+fld('promos','period','ช่วง',120,'text')+fld('promos','uses','จำนวนใช้',90)+fld('promos','sales','ยอดขาย ฿',110)+fld('promos','cost','ร้านจ่าย ฿',100))}</div>`;
+  h+=`<div style="${box}"><b>🎯 โปรโมชั่นไหนควรไปต่อ</b> <span class="hint">${linked?'แก้การตัดสินและโน้ตได้ใน Google Sheet':'เปลี่ยนการตัดสินและโน้ตได้ ระบบบันทึกให้เอง'}</span>${pl.length?pl.map(x=>{const v=INS_VERDICT[x.verdict]||INS_VERDICT[''];return `<div style="border-left:4px solid ${v[1]};background:var(--soft);border-radius:0 8px 8px 0;padding:8px 10px;margin-top:8px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b style="flex:1;min-width:180px">${esc(x.name)} <span class="hint">${esc(x.platform)}${x.period?' · '+esc(x.period):''}</span></b><select ${linked?'disabled':''} onchange="insSetPromo('${x.id}','verdict',this.value)" style="${inp};font-weight:700">${Object.keys(INS_VERDICT).map(k=>`<option value="${k}" ${k===(x.verdict||'')?'selected':''}>${INS_VERDICT[k][0]}</option>`).join('')}</select>${linked?'':`<button class="btn-ghost btn-sm" title="ลบ" onclick="insDel('promos','${x.id}')">✕</button>`}</div><div style="font-size:13px;margin:4px 0">ใช้ ${int(x.uses)} ครั้ง · ยอดขาย ${num(x.sales)?'฿'+int(x.sales):'ไม่มีข้อมูล'} · ร้านจ่าย ฿${int(x.cost)} · <b>฿${int(num(x.uses)?num(x.cost)/num(x.uses):0)}/ครั้ง</b>${num(x.sales)?' · '+(num(x.cost)/num(x.sales)*100).toFixed(1)+'% ของยอด':''}</div><textarea rows="2" ${linked?'readonly':''} placeholder="โน้ต" onchange="insSetPromo('${x.id}','note',this.value)" style="${inp};width:100%;resize:vertical">${esc(x.note)}</textarea></div>`;}).join(''):empty}${addRow('promos',fld('promos','name','ชื่อโปร',190,'text')+fld('promos','period','ช่วง',120,'text')+fld('promos','uses','จำนวนใช้',90)+fld('promos','sales','ยอดขาย ฿',110)+fld('promos','cost','ร้านจ่าย ฿',100))}</div>`;
   if(d.asOf)h+=`<div class="hint">ข้อมูล ณ ${esc(d.asOf)}</div>`;
   document.getElementById('insBody').innerHTML=h;
 }
@@ -2467,6 +2511,7 @@ document.getElementById('reserveOverlay').addEventListener('click',e=>{if(e.targ
 
 load();
 render();
+insSync(true);
 mbLoadPics().then(()=>{if(Object.keys(mbPics).length)render();});
 </script>
 </body>
