@@ -394,6 +394,7 @@
     <div class="modal-body">
       <p class="hint" style="margin-top:0">ตั้งราคานม/ไซรัป/น้ำตาล/ผง ฯลฯ ไว้ที่เดียว แล้วทุกเมนูเลือกใช้จากคลังนี้ได้ — แก้ราคาที่นี่ทีเดียว เปลี่ยนทุกเมนูที่อ้างถึง (ราคาแพ็ก ÷ ปริมาณแพ็ก = ต้นทุนต่อหน่วย เช่น ต่อมล./กรัม)</p>
       <div id="ingList"></div>
+      <button class="btn-primary btn-sm" onclick="tidyOpen()">✨ จัดคลังให้เรียบร้อย</button>
       <button class="btn-ghost btn-sm" onclick="addIngCat()">＋ เพิ่มวัตถุดิบในคลัง</button>
       <button class="btn-ghost btn-sm" onclick="sortIngCat()">🔤 เรียง ก-ฮ</button>
       <button class="btn-ghost btn-sm" onclick="dedupeIngCat()">🧹 รวมรายการซ้ำ</button>
@@ -425,6 +426,14 @@
   </div>
 </div>
 
+<!-- Tidy catalogs modal -->
+<div class="overlay" id="tidyOverlay">
+  <div class="modal" style="max-width:900px">
+    <div class="modal-head"><h2>✨ จัดคลังให้เรียบร้อย</h2><button class="btn-ghost btn-sm" onclick="tidyClose()">✕ ปิด</button></div>
+    <div class="modal-body"><div id="tidyBody"></div></div>
+  </div>
+</div>
+
 <!-- Other/equipment catalog modal -->
 <div class="overlay" id="otherOverlay">
   <div class="modal">
@@ -447,6 +456,7 @@
     <div class="modal-body">
       <p class="hint" style="margin-top:0">ตั้งราคาแก้ว/ฝา/หลอด/ถุง ไว้ที่เดียว แล้วทุกเมนูเลือกใช้จากคลังนี้ได้ — แก้ราคาที่นี่ทีเดียว เปลี่ยนทุกเมนูที่อ้างถึงทันที (ราคาแพ็ก ÷ จำนวน/แพ็ก = ต้นทุนต่อชิ้น)</p>
       <div id="packList"></div>
+      <button class="btn-primary btn-sm" onclick="tidyOpen()">✨ จัดคลังให้เรียบร้อย</button>
       <button class="btn-ghost btn-sm" onclick="addCat()">＋ เพิ่มบรรจุภัณฑ์ในคลัง</button>
       <button class="btn-ghost btn-sm" onclick="sortPackCat()">🔤 เรียง ก-ฮ</button>
       <button class="btn-ghost btn-sm" onclick="dedupeCat('pack')">🧹 รวมรายการซ้ำ</button>
@@ -942,6 +952,160 @@ function renderIngList(){
     </div>`).join('')||'<p class="hint">ยังไม่มีรายการในคลัง</p>';
 }
 
+// ---------- tidy the ingredient and packaging catalogs ----------
+// Pairs items that are the same thing under different names, keeps the one with a photo from the money-book, moves every
+// recipe to it, and hides (never deletes) what is left unused. Nothing changes until the user confirms; one undo is kept.
+const TIDY_KEYS=['ing','pack'];
+const tidyArr=(s,k)=>k==='ing'?(s.ingCatalog=s.ingCatalog||[]):(s.packCatalog=s.packCatalog||[]);
+const tidyHid=(s,k)=>{s.hiddenCat=s.hiddenCat||{};return s.hiddenCat[k]=s.hiddenCat[k]||[];};
+function tidyIsHidden(name,date){const n=mbNorm(name),H=state.hiddenCat||{};return TIDY_KEYS.some(k=>(H[k]||[]).some(c=>(mbNorm(c.name)===n||(c.hidNames||[]).includes(n))&&String(date||'')<=(c.hidAt||'')));}
+const TIDY_SIZE=/(\d[\d,]*\.?\d*)\s*(kg|กก|กิโลกรัม|g|กรัม|ก|ml|มล|ltr|l|ลิตร|oz|ใบ|ชิ้น|ชุด|เส้น|ดวง|แผ่น)(?![a-zก-๙])\.?/gi;
+function tidySize(name){let v=0;String(name||'').toLowerCase().replace(TIDY_SIZE,(_,n,u)=>{if(u==='oz')return '';v=num(n.replace(/,/g,''))*(/^(kg|กก|กิโลกรัม|l|ltr|ลิตร)$/.test(u)?1000:1);return '';});return v;}
+function tidyText(name){return String(name||'').toLowerCase().replace(/mitr\s*phol/g,'มิตรผล').replace(/canation/g,'carnation').replace(/สตอเบอร์รี่|สตรอว์เบอร์รี/g,'สตอเบอรี่')
+  .replace(TIDY_SIZE,' ').replace(/ตรามือ/g,'มือ').replace(/ตรามังกรบิน/g,'มังกรบิน').replace(/ตรา/g,'').replace(/บริสุทธิ์|ทำขนม|น้ำหนักรวม/g,'').replace(/\([a-z]{0,3}-?\d+[a-z]?\)/g,' ').replace(/[^a-z0-9ก-๙]+/g,'');}
+// words that make two similar names different things
+const TIDY_DIFF=['จืด','เค็ม','หวาน','ขาว','แดง','เขียว','ไทย','ม่วง','ฟ้า(?!ไทย)','เหลือง','ชมพู','ดำ','ขุ่น','โนโกะ','tenju','kawami','ceremonial matcha \\(organic|organic','มังกรบิน','มือ(?!ยาง)','อัสสัม','อินทรีย์','ครันชี|crunchy','ครีมมี|smooth','ครั้มบส์|ป่น',
+  'คาราเมล','กระป๋อง','โอ๊ต','หัวเชื้อ','โดม','ยกดื่ม','จุก','ปิดฝา','ปิดปาก','ดาร์ก|dark','ไวท์|white','ชิพ|ชีพส์|chips','เหรียญ|coin','กระดุม','คู่','เดี่ยว','เขียวนม','aa','ไอซิ่ง','กรวด','เบเกอ','ไข่มุก','ผงฟู','วนิลา','พีช','สด|แช่แข็ง|อบกรอบ','มายองเนส','ซอส','ช้อน','กล่อง','ถุง','ซิป','ฝากาว','กระดาษ','เบรค','ขอบ','teapot','falcon','carnation','imperial','mmd','cottage','winner','mccormick','best','super','เชอร์รี่ฟ้า','อ้อย','โกลด์','ไส้กรอก','ข้าวเหนียว','มันส','ข้าวโพด','ทาร์ต','เม็ดเล็ก','เม็ดกลาง','เม็ดใหญ่','จัมโบ้'].map(x=>new RegExp(x));
+// cup and bag dimensions: 95 and 98 mm lids, or 7*12 and 9*11 bags, are never the same thing
+function tidyDim(n){return [...(String(n).match(/\d+(?:\.\d+)?\s*[*x×]\s*\d+(?:\.\d+)?/gi)||[]),...(String(n).match(/(?<!\d)(?:75|90|95|98)(?!\d|\s*(?:g|ml|กรัม))/gi)||[])].map(x=>x.replace(/\s/g,'').toLowerCase()).sort().join();}
+function tidySim(a,b){
+  const da=tidyDim(a),db=tidyDim(b);if(da&&db&&da!==db)return 0;
+  const A=tidyText(a),B=tidyText(b);if(!A||!B)return 0;if(A===B)return 1;
+  const la=String(a).toLowerCase().replace(/canation/,'carnation'),lb=String(b).toLowerCase().replace(/canation/,'carnation');
+  for(const r of TIDY_DIFF)if(r.test(la)!==r.test(lb))return 0;
+  const g=s=>{const m={};for(let i=0;i<s.length-1;i++){const k=s.substr(i,2);m[k]=(m[k]||0)+1;}return m;};
+  const x=g(A),y=g(B);let c=0;for(const k in x)c+=Math.min(x[k],y[k]||0);
+  const dice=2*c/(A.length+B.length-2),inside=c/(Math.min(A.length,B.length)-1);
+  return Math.max(dice,inside>=.95&&Math.min(A.length,B.length)>=8?.8:0);
+}
+// price of one pack in base units (kg and l count as g and ml)
+function tidyPrice(c){const big=c.unit==='kg'||c.unit==='l';return {price:num(c.pkgPrice),qty:num(c.pkgQty)*(big?1000:1),unit:c.unit==='kg'?'g':c.unit==='l'?'ml':(c.unit||'')};}
+const tidyPer=p=>p&&p.qty>0?p.price/p.qty:0;
+function tidyWalk(s,f){ // every object that points to a catalog item, with the record it belongs to
+  const go=(o,root)=>{if(Array.isArray(o))o.forEach(x=>go(x,root||(x&&x.id)||''));else if(o&&typeof o==='object'){if(o.catId)f(o,root);for(const k in o)if(o[k]&&typeof o[k]==='object')go(o[k],root);}};
+  for(const k in s)if(!['ingCatalog','packCatalog','otherCatalog','mbLinks','ledger','hiddenCat','tidyUndo','insights'].includes(k)&&s[k]&&typeof s[k]==='object')go(s[k],'');
+}
+let tidyP=null;
+async function tidyOpen(){
+  const B=document.getElementById('tidyBody');document.getElementById('tidyOverlay').classList.add('open');B.innerHTML='<p class="hint">กำลังอ่านสมุดและจับคู่รายการ…</p>';
+  let src=null;const c=mbCfg();
+  if(c){try{const r=await fetch(c.url,{method:'POST',body:JSON.stringify({ops:[],list:true,key:c.key})});const j=await r.json();if(j.ok&&j.entries)src=j;}catch(_){}}
+  if(!src)src=await lgBookLocal();
+  if(src)mbTakePics(src.settings);await mbLoadPics();
+  if(!src||!Object.keys(mbPics).length){B.innerHTML=tidyHiddenHTML()+'<p class="hint" style="color:var(--danger)">ยังอ่านสมุดหรือรูปสินค้าไม่ได้ จึงยังไม่จับคู่ให้ · เปิดสมุดรายรับ-รายจ่ายในเบราว์เซอร์นี้หนึ่งครั้ง แล้วลองใหม่</p>';return;}
+  tidyPlan(mbItemsFrom(src.entries,(src.settings||{}).itemSizes));tidyRender();
+}
+function tidyClose(){document.getElementById('tidyOverlay').classList.remove('open');tidyP=null;if(document.getElementById('ingOverlay').classList.contains('open'))renderIngList();if(document.getElementById('packOverlay').classList.contains('open'))renderCatList();render();}
+function tidyPlan(items){
+  const today=todayStr(),buy={};
+  items.forEach(e=>{if(e.date>today)return;const p=mbPack(e);if(p.pkgQty==null||!(p.pkgPrice>0))return;const n=mbNorm(e.item),o=buy[n];if(!o||e.date>=o.date)buy[n]={date:e.date,price:p.pkgPrice,qty:p.pkgQty,unit:p.base==='ชิ้น'||p.base==='ฟอง'?'':p.base,whole:!!e.whole};});
+  const use={};tidyWalk(state,o=>{use[o.catId]=(use[o.catId]||0)+1;});
+  const names={};Object.entries(state.mbLinks||{}).forEach(([n,l])=>{(names[l.id]=names[l.id]||[]).push(mbNorm(n));});
+  const last=c=>[mbNorm(c.name),...(names[c.id]||[])].map(n=>buy[n]).filter(Boolean).sort((a,b)=>a.date<b.date?1:-1)[0]||null;
+  const P={fix:[],pair:[],hide:[],link:[]};
+  TIDY_KEYS.forEach(key=>{
+    const arr=tidyArr(state,key),info=arr.map(c=>({c,key,pic:!!catPic(c),use:use[c.id]||0,size:tidySize(c.name),last:last(c)}));
+    // a price that came from one instalment: the whole price of that purchase instead
+    info.forEach(i=>{if(i.last&&i.last.whole&&(c=>c.mbDate&&c.mbDate>=i.last.date)(i.c)&&Math.abs(tidyPer(tidyPrice(i.c))-tidyPer(i.last))>tidyPer(i.last)*.02)P.fix.push({on:true,key,id:i.c.id,to:i.last});});
+    const keep=info.filter(i=>i.pic),gone=new Set();
+    const rank=(a,b)=>(b.use>0)-(a.use>0)||((b.last||{}).date||'').localeCompare((a.last||{}).date||'');
+    const priceOf=i=>{const f=P.fix.find(x=>x.id===i.c.id);return f?f.to:i.last&&i.last.qty>0?i.last:tidyPrice(i.c);};
+    const same=(s,t)=>{ // same pack size, or about the same price per unit when a name gives no size
+      if(s.size&&t.size)return Math.abs(s.size-t.size)<=t.size*.03;
+      const a=tidyPrice(s.c),b=priceOf(t);if(a.qty>1&&Math.abs(a.qty-b.qty)<=b.qty*.07)return true;
+      const r=tidyPer(b)>0?tidyPer(a)/tidyPer(b):0;return a.qty>1&&r>.75&&r<1.34;};
+    info.slice().sort((a,b)=>(a.pic-b.pic)||rank(b,a)).forEach(s=>{
+      let best=null;keep.forEach(t=>{if(t===s||gone.has(t))return;const v=tidySim(s.c.name,t.c.name);if(v>=(s.pic?.93:.6)&&(!best||v>best.v)&&same(s,t))best={v,t};});
+      if(best){
+        // the newest price known for either name; a pack size of 1 is only a placeholder
+        const t=best.t,cand=[s.last,t.last].filter(Boolean).sort((a,b)=>a.date<b.date?1:-1)[0],tp=tidyPrice(t.c),sp=tidyPrice(s.c);
+        const to=cand||(tp.qty>1||sp.qty<=1?tp:sp),r=s.use&&tidyPer(sp)>0?tidyPer(to)/tidyPer(sp):1,odd=r<.5||r>2;
+        P.pair.push({on:best.v>=.72&&!odd,key,id:s.c.id,into:t.c.id,to,v:best.v,odd,use:s.use});gone.add(s);
+      }else if(!s.pic&&s.use){ // no twin in the stock: the same thing in the notebook lends its photo and newest price
+        let b=null;Object.keys(mbPics).forEach(n=>{if((state.mbLinks||{})[n]||P.link.some(l=>l.name===n))return;const v=tidySim(s.c.name,n),u=buy[mbNorm(n)],t={c:{name:n,pkgPrice:0,pkgQty:0},size:tidySize(n),last:u};
+          if(v>=.72&&(!b||v>b.v)&&(u?same(s,t):s.size&&t.size===s.size))b={v,n,u};});
+        if(b){const to=b.u&&(!s.last||b.u.date>=s.last.date)?b.u:null,r=to?tidyPer(to)/(tidyPer(tidyPrice(s.c))||1):1,odd=r<.5||r>2;P.link.push({on:!odd,key,id:s.c.id,name:b.n,to,odd});}
+      }else if(!s.pic&&!s.use)P.hide.push({on:true,key,id:s.c.id});
+    });
+  });
+  // everything that goes into one item shares one price: the newest
+  P.pair.forEach(a=>{const L=P.pair.filter(b=>b.into===a.into&&b.on).map(b=>b.to).concat(a.to).filter(t=>t.date);if(L.length)a.to=L.sort((x,y)=>x.date<y.date?1:-1)[0];});
+  P.pair.sort((a,b)=>(b.use>0)-(a.use>0)||a.v-b.v);
+  tidyP=P;
+}
+function tidyApply(s,P,undo){
+  const at=(k,id)=>tidyArr(s,k).find(c=>c.id===id),put=(c,t)=>{if(undo&&!undo.price[c.id])undo.price[c.id]=[c.pkgPrice,c.pkgQty,c.unit||''];c.pkgPrice=round2(t.price);c.pkgQty=t.qty;if(c.unit==='kg'||c.unit==='l')c.unit=t.unit;};
+  P.fix.filter(f=>f.on).forEach(f=>{const c=at(f.key,f.id);if(c)put(c,f.to);});
+  s.mbLinks=s.mbLinks||{};
+  P.link.filter(l=>l.on).forEach(l=>{const c=at(l.key,l.id);if(!c)return;if(l.to)put(c,l.to);if(undo)undo.links[l.name]=null;s.mbLinks[l.name]={key:l.key,id:l.id};});
+  const map={},drop={ing:{},pack:{}};
+  P.pair.forEach(p=>{if(p.on){const t=at(p.key,p.into),c=at(p.key,p.id);if(!t||!c)return;map[p.id]=p.into;drop[p.key][p.id]=1;put(t,p.to);if(!t.unit&&c.unit)t.unit=c.unit==='kg'?'g':c.unit==='l'?'ml':c.unit;}else if(!p.use&&!catPic(at(p.key,p.id)||{}))drop[p.key][p.id]=1;});
+  P.hide.forEach(x=>{if(x.on)drop[x.key][x.id]=1;});
+  tidyWalk(s,(o,root)=>{const t=map[o.catId];if(t){if(undo)undo.refs.push([root,o.id||'',o.catId,t]);o.catId=t;}});
+  const L=s.mbLinks||{};for(const n in L)if(map[L[n].id]){if(undo)undo.links[n]=L[n].id;L[n].id=map[L[n].id];}
+  const day=todayStr(),n={ing:0,pack:0};
+  TIDY_KEYS.forEach(k=>{const keep=[],hid=tidyHid(s,k);tidyArr(s,k).forEach(c=>{if(!drop[k][c.id]){keep.push(c);return;}
+      if(undo){undo.hid.push(c.id);c.hidAt=day;c.hidNames=Object.keys(L).filter(x=>L[x].id===c.id).map(mbNorm);}hid.push(c);n[k]++;});
+    if(k==='ing')s.ingCatalog=keep;else s.packCatalog=keep;});
+  return n;
+}
+function tidyCosts(){const o={};state.menus.forEach(m=>{o[m.id]=refCost(m);});return o;}
+function tidyPreview(){ // works on a copy; the real data is put back before anything else can run
+  const real=state,before=tidyCosts(),copy=JSON.parse(JSON.stringify(Object.assign({},real,{ledger:[],insights:null,tidyUndo:null,hiddenCat:{}}),(k,v)=>k==='image'?undefined:v));
+  const pics={};TIDY_KEYS.forEach(k=>tidyArr(real,k).forEach(c=>{if(c.image)pics[c.id]=1;}));
+  TIDY_KEYS.forEach(k=>tidyArr(copy,k).forEach(c=>{if(pics[c.id])c.image='x';}));
+  let after,n;try{state=copy;n=tidyApply(copy,tidyP,null);after=tidyCosts();}finally{state=real;}
+  return {n,rows:real.menus.map(m=>({name:m.name,a:before[m.id],b:after[m.id]})).filter(r=>Math.abs(r.a-r.b)>=.05).sort((x,y)=>Math.abs(y.b-y.a)-Math.abs(x.b-x.a))};
+}
+function tidySet(list,i,field,val){const x=tidyP[list][i];x[field]=val;if(field==='into'){const t=tidyArr(state,x.key).find(c=>c.id===val);x.to=tidyPrice(t);x.odd=false;x.on=true;}tidyRender();}
+function tidyAll(list,v){tidyP[list].forEach(x=>{x.on=v;});tidyRender();}
+function tidyHiddenHTML(){
+  const H=TIDY_KEYS.flatMap(k=>((state.hiddenCat||{})[k]||[]).map(c=>({k,c})));let h='';
+  if(state.tidyUndo)h+=`<div style="border:1px solid #d6ebe1;background:#f1f8f5;border-radius:10px;padding:10px;margin-bottom:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:180px">จัดคลังล่าสุดเมื่อ ${esc(state.tidyUndo.at)}</span><button class="btn-ghost btn-sm" onclick="tidyUndo()">↩ ย้อนกลับเป็นเหมือนเดิม</button></div>`;
+  if(H.length)h+=`<details style="margin-bottom:12px"><summary style="cursor:pointer;font-weight:700">🙈 ที่ซ่อนไว้ (${H.length} รายการ)</summary><div style="max-height:260px;overflow:auto;margin-top:6px">${H.map(x=>`<div style="display:flex;gap:8px;align-items:center;padding:4px 0;border-bottom:1px solid var(--line)"><span style="flex:1;min-width:0">${x.k==='ing'?'🧂':'📦'} ${esc(x.c.name)}</span><button class="btn-ghost btn-sm" onclick="tidyRestore('${x.k}','${x.c.id}')">เรียกคืน</button></div>`).join('')}</div></details>`;
+  return h;
+}
+function tidyRender(){
+  const P=tidyP,box=document.getElementById('tidyBody'),open=[...box.querySelectorAll('details[data-k]')].filter(d=>d.open).map(d=>d.dataset.k),top=box.parentElement.scrollTop;
+  const at=(k,id)=>tidyArr(state,k).find(c=>c.id===id)||{name:'?'},th=c=>{const p=catPic(c);return p?`<img src="${p}" class="ithumb" alt="">`:'';};
+  const chk=(l,i,x)=>`<input type="checkbox" ${x.on?'checked':''} onchange="tidySet('${l}',${i},'on',this.checked)" style="width:18px;height:18px;flex-shrink:0">`;
+  const pr=p=>`฿${fmt(p.price)} / ${fmt(p.qty).replace(/\.00$/,'')}`,row='display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)';
+  const pv=tidyPreview(),sec=(k,t,b)=>`<details data-k="${k}" ${open.includes(k)?'open':''} style="margin-top:12px"><summary style="cursor:pointer;font-weight:700">${t}</summary>${b}</details>`;
+  const pair=(x,i)=>{const s=at(x.key,x.id),t=at(x.key,x.into),o=tidyArr(state,x.key).filter(c=>c.id!==x.id&&(catPic(c)||c.id===x.into)).sort(byName);
+    return `<div style="${row};${x.on?'':'opacity:.6'}">${chk('pair',i,x)}<div style="flex:1;min-width:0"><div>${x.key==='ing'?'🧂':'📦'} ${esc(s.name)} <span class="hint">${pr(tidyPrice(s))}${x.use?' · ใช้ใน '+x.use+' จุด':''}</span></div>
+      <div style="display:flex;gap:8px;align-items:center;margin-top:4px"><span>→</span>${th(t)}<select onchange="tidySet('pair',${i},'into',this.value)" style="flex:1;min-width:0;font-size:13px;padding:4px 6px;border:1px solid var(--line);border-radius:7px;font-family:inherit">${o.map(c=>`<option value="${c.id}" ${c.id===x.into?'selected':''}>${esc(c.name)}</option>`).join('')}</select><span class="hint" style="white-space:nowrap">${pr(x.to)}</span></div>
+      ${x.odd?'<div class="hint" style="color:var(--danger)">⚠ ราคาต่อหน่วยต่างกันมาก เช็กขนาดก่อนติ๊ก</div>':''}</div></div>`;};
+  const L=P.pair.map((x,i)=>({x,i})),used=L.filter(o=>o.x.use),un=L.filter(o=>!o.x.use);
+  const any=P.fix.length+P.pair.length+P.hide.length+P.link.length;
+  box.innerHTML=tidyHiddenHTML()+(!any?'<p>คลังเรียบร้อยแล้ว ✓ ไม่มีรายการซ้ำหรือราคาที่ต้องแก้</p>':`
+    <p class="hint" style="margin-top:0">ยังไม่มีอะไรเปลี่ยนจนกว่าจะกดยืนยันด้านล่าง · ติ๊กออกได้ถ้าจับคู่ผิด · ย้อนกลับได้ 1 ครั้งล่าสุด</p>
+    ${P.fix.length?`<div style="font-weight:700;margin-top:10px">1. แก้ราคาของที่ผ่อน ให้เป็นราคาเต็ม (${P.fix.length})</div>${P.fix.map((x,i)=>{const c=at(x.key,x.id);return `<div style="${row}">${chk('fix',i,x)}${th(c)}<div style="flex:1;min-width:0">${esc(c.name)}<div class="hint">${pr(tidyPrice(c))} → <b>${pr(x.to)}</b></div></div></div>`;}).join('')}`:''}
+    ${used.length?`<div style="font-weight:700;margin-top:16px">2. ของซ้ำที่เมนูใช้อยู่ ย้ายไปใช้ตัวที่มีรูป (${used.length})</div>${used.map(o=>pair(o.x,o.i)).join('')}`:''}
+    ${P.link.length?`<div style="font-weight:700;margin-top:16px">3. ใช้รูปและราคาล่าสุดจากสมุด (${P.link.length})</div>${P.link.map((x,i)=>{const c=at(x.key,x.id);return `<div style="${row};${x.on?'':'opacity:.6'}">${chk('link',i,x)}<img src="${mbPics[x.name]}" class="ithumb" alt=""><div style="flex:1;min-width:0">${esc(c.name)}<div class="hint">ในสมุด: ${esc(x.name)} · ${pr(tidyPrice(c))}${x.to?' → <b>'+pr(x.to)+'</b>':''}</div>${x.odd?'<div class="hint" style="color:var(--danger)">⚠ ราคาต่อหน่วยต่างกันมาก เช็กขนาดก่อนติ๊ก</div>':''}</div></div>`;}).join('')}`:''}
+    ${un.length?sec('un','4. ของซ้ำที่ไม่มีเมนูใช้ ('+un.length+')',un.map(o=>pair(o.x,o.i)).join('')):''}
+    ${P.hide.length?sec('hide','5. ซ่อนตัวที่ไม่มีรูปและไม่มีเมนูใช้ ('+P.hide.filter(x=>x.on).length+'/'+P.hide.length+')',`<div style="margin:6px 0"><button class="btn-ghost btn-sm" onclick="tidyAll('hide',true)">ซ่อนทั้งหมด</button> <button class="btn-ghost btn-sm" onclick="tidyAll('hide',false)">ไม่ซ่อนเลย</button></div>`+P.hide.map((x,i)=>`<label style="display:flex;gap:10px;align-items:center;padding:5px 0;border-bottom:1px solid var(--line)">${chk('hide',i,x)}<span>${x.key==='ing'?'🧂':'📦'} ${esc(at(x.key,x.id).name)}</span></label>`).join('')):''}
+    <div style="font-weight:700;margin-top:16px">ต้นทุนเมนูที่จะเปลี่ยน (${pv.rows.length} เมนู)</div>
+    ${pv.rows.length?`<table class="pk-table"><thead><tr><th>เมนู</th><th class="num">ตอนนี้</th><th class="num">หลังจัด</th><th class="num">ต่าง</th></tr></thead><tbody>${pv.rows.map(r=>`<tr><td>${esc(r.name)}</td><td class="num">฿${fmt(r.a)}</td><td class="num">฿${fmt(r.b)}</td><td class="num" style="color:${r.b>r.a?'var(--danger)':'var(--accent)'}">${r.b>r.a?'+':'−'}฿${fmt(Math.abs(r.b-r.a))}</td></tr>`).join('')}</tbody></table>`:'<p class="hint">ไม่มีเมนูไหนต้นทุนเปลี่ยน</p>'}
+    <div style="margin-top:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn-primary" onclick="tidyGo()">✓ ยืนยันจัดคลัง</button><span class="hint">วัตถุดิบเหลือ ${tidyArr(state,'ing').length-pv.n.ing} จาก ${tidyArr(state,'ing').length} · บรรจุภัณฑ์เหลือ ${tidyArr(state,'pack').length-pv.n.pack} จาก ${tidyArr(state,'pack').length}</span></div>`);
+  box.parentElement.scrollTop=top;
+}
+function tidyGo(){
+  const u={at:new Date().toLocaleString('th-TH',{dateStyle:'medium',timeStyle:'short'}),price:{},refs:[],links:{},hid:[]};
+  const n=tidyApply(state,tidyP,u);state.tidyUndo=u;save();tidyClose();
+  alert('จัดคลังแล้ว ✓\nซ่อนวัตถุดิบ '+n.ing+' · บรรจุภัณฑ์ '+n.pack+' รายการ\nถ้าไม่ถูกใจ กด “จัดคลังให้เรียบร้อย” แล้วเลือกย้อนกลับได้');
+}
+function tidyBack(k,id){const H=tidyHid(state,k),i=H.findIndex(c=>c.id===id);if(i<0)return;const c=H.splice(i,1)[0];delete c.hidAt;delete c.hidNames;tidyArr(state,k).push(c);}
+function tidyRestore(k,id){tidyBack(k,id);save();tidyOpen();}
+function tidyUndo(){
+  const u=state.tidyUndo;if(!u||!confirm('ย้อนคลัง ราคา และเมนูกลับไปเหมือนก่อนจัดครั้งล่าสุด?'))return;
+  TIDY_KEYS.forEach(k=>u.hid.forEach(id=>tidyBack(k,id)));
+  const R={};u.refs.forEach(([root,id,a,b])=>{(R[root+'/'+id+'/'+b]=R[root+'/'+id+'/'+b]||[]).push(a);});
+  tidyWalk(state,(o,root)=>{const q=R[root+'/'+(o.id||'')+'/'+o.catId];if(q&&q.length)o.catId=q.shift();});
+  for(const n in u.links)if(state.mbLinks&&state.mbLinks[n]){if(u.links[n]===null)delete state.mbLinks[n];else state.mbLinks[n].id=u.links[n];}
+  TIDY_KEYS.forEach(k=>tidyArr(state,k).forEach(c=>{const p=u.price[c.id];if(p){c.pkgPrice=p[0];c.pkgQty=p[1];if(p[2])c.unit=p[2];else delete c.unit;}}));
+  delete state.tidyUndo;save();tidyOpen();
+}
+
 // ---------- other/equipment catalog modal ----------
 function getOtherCat(id){return (state.otherCatalog||[]).find(c=>c.id===id);}
 function otherPerUnit(c){const pq=num(c.pkgQty);return pq>0?num(c.pkgPrice)/pq:0;}
@@ -1225,7 +1389,7 @@ function importToCatalogs(){
   const haveOther=new Set(state.otherCatalog.map(c=>(c.name||'').trim().toLowerCase()));
   const seen={};
   state.ledger.filter(e=>e.kind==='out').slice().sort((a,b)=>(a.date||'').localeCompare(b.date||''))
-    .forEach(e=>{const name=(e.note||'').trim();if(!name)return;seen[name]={price:num(e.unit)>0?num(e.unit):num(e.amount),group:classifyItem(e)};});
+    .forEach(e=>{const name=(e.note||'').trim();if(!name||(state.mbLinks||{})[name]||tidyIsHidden(name,e.date))return;seen[name]={price:num(e.unit)>0?num(e.unit):num(e.amount),group:classifyItem(e)};});
   let ai=0,ap=0,ao=0;
   Object.keys(seen).forEach(name=>{const {price,group}=seen[name];const low=name.toLowerCase();
     if(group==='วัตถุดิบ'){if(!haveIng.has(low)){state.ingCatalog.push({id:uid(),name,pkgPrice:price,pkgQty:1});haveIng.add(low);ai++;}}
@@ -1259,7 +1423,8 @@ function mbPack(e){
   const amount=num(e.amount),qty=num(e.qty),z=MB_SIZE[e.sizeUnit],size=num(e.size);
   if(!(size>0)||!z){const n=qty>0?qty:1;return {pkgPrice:round2(num(e.unitPrice)||amount/n),pkgQty:null,base:''};}
   // bought by the size's own unit (10 ฟอง × 4.70): the count bought is the package
-  if(e.unit&&e.unit===e.sizeUnit&&qty>0)return {pkgPrice:round2(amount),pkgQty:round2(qty*z[1]),base:z[0]};
+  // ... unless the name itself says the size is the contents of one pack (ถุง 100ชิ้น)
+  if(e.unit&&e.unit===e.sizeUnit&&qty>0&&!(size>1&&tidySize(e.item||e.note)===size))return {pkgPrice:round2(amount),pkgQty:round2(qty*z[1]),base:z[0]};
   const n=qty>0?qty:1;return {pkgPrice:round2(amount/n),pkgQty:round2(size*z[1]),base:z[0]};
 }
 function mbFind(item,group){
@@ -1283,11 +1448,24 @@ function mbSetLink(){
   try{localStorage.setItem('drinkCostCalc_mbSync',JSON.stringify({url:url.trim(),key:key.trim()}));}catch(_){}
   mbPull();
 }
+// A purchase paid in instalments is kept as one row per instalment: put the rows back together, so the price is the
+// whole price on the day of the first instalment, never one instalment.
+function mbWhole(entries){
+  const by={},out=[];
+  (entries||[]).forEach(e=>{
+    if(!e||!e.instId||!e.inst){if(e)out.push(e);return;}
+    const g=by[e.instId];
+    if(!g){const o=Object.assign({},e);by[e.instId]={o,sum:num(e.amount),n:1,of:num(String(e.inst).split('/')[1])};out.push(o);return;}
+    g.sum+=num(e.amount);g.n++;if(String(e.date)<String(g.o.date))g.o.date=e.date;
+  });
+  Object.values(by).forEach(g=>{const o=g.o,t=g.of>g.n?g.sum/g.n*g.of:g.sum;o.amount=round2(t);o.unitPrice=num(o.qty)>0?round2(t/num(o.qty)):round2(t);o.whole=true;});
+  return out;
+}
 function mbItemsFrom(entries,itemSizes){
   const sizes=itemSizes||{};
-  return (entries||[]).filter(e=>e&&e.kind==='expense'&&(e.biz||(e.name==='Muan'?'Muan':''))==='Muan'&&MB_COST_CATS.includes(e.name)&&String(e.note||'').trim()&&num(e.amount)>0)
+  return mbWhole(entries).filter(e=>e&&e.kind==='expense'&&(e.biz||(e.name==='Muan'?'Muan':''))==='Muan'&&MB_COST_CATS.includes(e.name)&&String(e.note||'').trim()&&num(e.amount)>0)
     .map(e=>{const item=String(e.note).trim(),o={date:e.date,cat:e.name,item,amount:num(e.amount)};
-      ['qty','unit','unitPrice','shop'].forEach(k=>{if(e[k])o[k]=e[k];});
+      ['qty','unit','unitPrice','shop','whole'].forEach(k=>{if(e[k])o[k]=e[k];});
       const z=num(e.size)>0?{size:num(e.size),unit:e.sizeUnit||'ml'}:(sizes[item]&&sizes[item].size>0?{size:sizes[item].size,unit:sizes[item].unit||'ml'}:null);
       if(z){o.size=z.size;o.sizeUnit=z.unit;}return o;});
 }
@@ -1404,7 +1582,7 @@ async function mbLoadPics(){
   }catch(_){}
 }
 function mbNoteOf(id){const L=state.mbLinks||{};for(const k in L)if(L[k].id===id)return k;return '';}
-function mbPicFor(c){if(!c)return '';const n=mbNoteOf(c.id);return (n&&mbPics[n])||mbPics[(c.name||'').trim()]||'';}
+function mbPicFor(c){if(!c)return '';const own=mbPics[(c.name||'').trim()];if(own)return own;const L=state.mbLinks||{};for(const k in L)if(L[k].id===c.id&&mbPics[k])return mbPics[k];return '';}
 function catPic(c){return c?(c.image||mbPicFor(c)):'';}
 function ingThumb(catId,key){const p=catPic(catId?catArr(key||'ing').find(x=>x.id===catId):null);return p?`<img src="${p}" class="ithumb" alt="" onclick="ipZoom(this.src)">`:'';}
 function ipZoom(src){const w=window.open('');if(w)w.document.write('<img src="'+src+'" style="max-width:100%">');}
@@ -1452,7 +1630,7 @@ function openMb(d){
   mbRows=Object.keys(last).sort((a,b)=>a.localeCompare(b,'th')).map(item=>{
     const e=last[item],group=MB_GROUP[e.cat]||keywordGroup(item),p=mbPack(e),hit=mbFind(item,group);
     const row={item,e,p,key:hit?hit.key:MB_KEY[group],target:hit?hit.c.id:'new'};
-    row.changed=mbChanged(row);row.on=row.changed;return row;});
+    row.changed=mbChanged(row);row.on=row.changed;return row;}).filter(r=>r.target!=='new'||!tidyIsHidden(r.item,r.e.date));
   document.getElementById('mbInfo').innerHTML=`${d.from?'ดึงจาก '+esc(d.from):'ไฟล์ส่งออกเมื่อ '+esc(String(d.exportedAt||'').slice(0,10))} · ${d.items.length} ครั้งที่ซื้อ · ${mbRows.length} รายการ`;
   renderMb();document.getElementById('mbOverlay').classList.add('open');
 }
@@ -2582,6 +2760,7 @@ document.getElementById('baseOverlay').addEventListener('click',e=>{if(e.target.
 document.getElementById('ohOverlay').addEventListener('click',e=>{if(e.target.id==='ohOverlay')closeOh();});
 document.getElementById('packOverlay').addEventListener('click',e=>{if(e.target.id==='packOverlay')closePack();});
 document.getElementById('ingOverlay').addEventListener('click',e=>{if(e.target.id==='ingOverlay')closeIng();});
+document.getElementById('tidyOverlay').addEventListener('click',e=>{if(e.target.id==='tidyOverlay')tidyClose();});
 document.getElementById('otherOverlay').addEventListener('click',e=>{if(e.target.id==='otherOverlay')closeOther();});
 document.getElementById('mbOverlay').addEventListener('click',e=>{if(e.target.id==='mbOverlay')closeMb();});
 document.getElementById('menuOverlay').addEventListener('click',e=>{if(e.target.id==='menuOverlay')closeMenu();});
